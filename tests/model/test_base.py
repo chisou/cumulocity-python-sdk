@@ -540,6 +540,28 @@ async def test_run_batched_concurrent_collects_errors():
     assert op.await_count == 4
 
 
+async def test_run_batched_no_blocking():
+    """Verify that free workers continue with the next items while another
+    item is still in progress (worker pool, not fixed batches).
+
+    This test uses four operations on two workers where the first is
+    blocked until the 3rd is processed. This ensures that the 2nd worker
+    is still processing although the first is blocked.
+    """
+    release = asyncio.Event()
+
+    async def op(i):
+        if i == 0:
+            await release.wait()  # blocks until a later item is processed
+        if i == 3:
+            release.set()
+        return i
+
+    # with fixed batches of 2, item 3 would wait for item 0 -> deadlock
+    result = await asyncio.wait_for(run_batched([0, 1, 2, 3], 2, op), timeout=1)
+    assert result == [0, 1, 2, 3]
+
+
 def test_ensure_ids_mixed_input():
     """Verify that objects and IDs can be mixed."""
     obj = CumulocityObjectWithId.from_json({"id": "2"})
