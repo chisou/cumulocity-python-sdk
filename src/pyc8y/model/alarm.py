@@ -146,7 +146,7 @@ class Alarm(WithId, CumulocityObject):
             A fresh object representing the updated object's state within
             the database.
         """
-        await self._apply_to(other_id)
+        return await self._apply_to(other_id)
 
 
 class Alarms(CumulocityResource[Alarm]):
@@ -679,16 +679,16 @@ class Alarms(CumulocityResource[Alarm]):
         """
         await self._delete(*alarms, workers=workers)
 
-    async def apply_to(self, alarm: Alarm | dict, *alarm_ids: str, workers: int | None = None):
+    async def apply_to(self, alarm: Alarm | dict, *alarms: str | Alarm, workers: int | None = None) -> None:
         """Apply changes made to a single instance to other objects in the database.
 
         Args:
             alarm (Alarm|dict): Object serving as model for the update or
                 simply a dictionary representing the diff JSON.
-            *alarm_ids (str): A collection of database IDS of alarms
+            *alarms (str|Alarm): Alarms to update, given as IDs or objects.
             workers (int): The number of parallel processes to use
         """
-        await self._apply_to(alarm, *alarm_ids, workers=workers)
+        await self._apply_to(alarm, *alarms, workers=workers)
 
     async def apply_by(
         self,
