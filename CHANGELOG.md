@@ -1,5 +1,15 @@
 # Changelog
 
+* Fixed: `Alarm.apply_to` did not return the updated object.
+
+* Added: Operation.apply_to, Operations.apply_to, Operation.cancel and Operations.cancel. 
+
+* The `apply_to` function on `Alarms`, `Events` and `Operations` optionally accept objects as targets. The object ID
+  is derived from the object.
+
+* Bulk operations with workers now use a proper worker pool instead of fixed batches to optimize throughput for large
+  batches. Previously, stalled requests would block an entire batch of parallel calls.      
+
 * Improved the `SubscriptionListener`'s resilience; errors no longer end the polling loop. 
 
 * The `sent_to` function in the `Operation` model class now returns the database ID of the created Operation objects.
