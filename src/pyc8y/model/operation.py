@@ -34,6 +34,14 @@ class OperationStatus(StrEnum):
     FAILED = "FAILED"
 
 
+def _cancel_json(reason: str | None) -> dict[str, str]:
+    # JSON diff to cancel an operation (i.e. set it to FAILED)
+    json: dict[str, str] = {"status": OperationStatus.FAILED}
+    if reason is not None:
+        json["failureReason"] = reason
+    return json
+
+
 class OperationStatusChange(NamedTuple):
     """Operation status change."""
 
@@ -152,6 +160,38 @@ class Operation(WithId, CumulocityObject):
             a fresh instance.
         """
         return await self._reload(copy)
+
+    async def apply_to(self, other_id: str) -> Self:
+        """Apply changes made to this operation to another operation in the database.
+
+        Args:
+            other_id (str):  Database ID of the operation to update.
+
+        Returns:
+            A fresh Operation instance representing the updated state.
+
+        See also function `Operations.apply_to`.
+        """
+        return await self._apply_to(other_id)
+
+    async def cancel(self, reason: str | None = None, copy: bool = False) -> Self:
+        """Cancel this operation (i.e. set it to FAILED) within the database.
+
+        Only the status and failure reason are sent; other locally staged
+        changes are neither sent nor discarded.
+
+        Args:
+            reason (str|None): Failure reason; if None, no reason is set.
+            copy (bool): If True, return a fresh instance with the server's
+                state and leave self unchanged; default False (mutate self).
+
+        Returns:
+            The cancelled Operation. By default, this is `self`; if
+            `copy=True`, a fresh instance.
+
+        See also function `Operations.cancel`.
+        """
+        return await self._apply(_cancel_json(reason), copy)
 
     async def send_to(self, *devices: str | Device, workers: int | None = None) -> list[str]:
         """Send the Operation to devices within the database.
@@ -529,6 +569,32 @@ class Operations(CumulocityResource[Operation]):
             workers (int):  Number of parallel workers
         """
         await self._update(*operations, workers=workers)
+
+    async def apply_to(self, model: dict | Operation, *operations: str | Operation, workers: int | None = None) -> None:
+        """Apply changes to operations in the database.
+
+        Only selective updates are allowed, see also
+        https://cumulocity.com/api/core/#operation/putOperationResource
+
+        Args:
+            model (Operation|dict): Object serving as model for the update or
+                simply a dictionary representing the diff JSON.
+            *operations (str|Operation): Operations to update, given as IDs
+                or objects.
+            workers (int): The number of parallel processes to use
+        """
+        await self._apply_to(model, *operations, workers=workers)
+
+    async def cancel(self, *operations: str | Operation, reason: str | None = None, workers: int | None = None) -> None:
+        """Cancel operations (i.e. set to FAILED).
+
+        Args:
+            *operations (str|Operation): Operations to update, given as IDs
+                or objects.
+            reason (str|None): Failure reason; if None, no reason is set.
+            workers (int): The number of parallel processes to use
+        """
+        await self._apply_to(_cancel_json(reason), *operations, workers=workers)
 
     async def send_to(
         self, operation: Operation | dict, *device_ids: str | Device, workers: int | None = None
