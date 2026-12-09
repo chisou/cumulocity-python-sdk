@@ -45,7 +45,12 @@ async def test_CRUD(live_c8y: CumulocityClient, session_device: Device):  # noqa
     assert operation2["c8y_Command.text"] == operation["c8y_Command.text"]
     assert operation2["c8y_CustomCommand.value"] == operation["c8y_CustomCommand.value"]
 
-    # (3) delete operation
+    # (3) cancel operation
+    await operation.cancel("Cancellation reason")
+    assert operation.status == OperationStatus.FAILED
+    assert operation["failureReason"] == "Cancellation reason"
+
+    # (4) delete operation
     await live_c8y.operations.delete_by(device_id=session_device.id)
 
     # -> cannot be found anymore
