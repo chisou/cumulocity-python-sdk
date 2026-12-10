@@ -161,32 +161,46 @@ class SubscriptionListener:
             while not self._stop_event.is_set():
                 loop_start = time.monotonic()
 
-                current_subscribers = set(await self.app.get_subscribers())
-                added = current_subscribers - last_subscribers
-                removed = last_subscribers - current_subscribers
+                try:
+                    current_subscribers = set(await self.app.get_subscribers())
+                    added = current_subscribers - last_subscribers
+                    removed = last_subscribers - current_subscribers
 
-                for tenant_id in removed:
-                    self._log.info(f"Tenant subscription removed: {tenant_id}.")
-                    for cb in self.callbacks_on_remove:
-                        await invoke(cb, tenant_id)
+                    for tenant_id in removed:
+                        self._log.info(f"Tenant subscription removed: {tenant_id}.")
+                        for cb in self.callbacks_on_remove:
+                            await invoke(cb, tenant_id)
 
-                if added and self.startup_delay:
-                    elapsed = time.monotonic() - loop_start
-                    delay = self.startup_delay - elapsed
-                    if delay > 0:
-                        await asyncio.sleep(delay)
+                    if added and self.startup_delay:
+                        elapsed = time.monotonic() - loop_start
+                        delay = self.startup_delay - elapsed
+                        if delay > 0:
+                            await asyncio.sleep(delay)
 
-                for tenant_id in added:
-                    self._log.info(f"Tenant subscription added: {tenant_id}.")
-                    for cb in self.callbacks_on_add:
-                        await invoke(cb, tenant_id)
+                    for tenant_id in added:
+                        self._log.info(f"Tenant subscription added: {tenant_id}.")
+                        for cb in self.callbacks_on_add:
+                            await invoke(cb, tenant_id)
 
-                if added or removed:
-                    self._log.info(f"Current subscriptions: {', '.join(current_subscribers) or 'None'}.")
-                    for cb in self.callbacks:
-                        await invoke(cb, current_subscribers)
+                    if added or removed:
+                        self._log.info(f"Current subscriptions: {', '.join(current_subscribers) or 'None'}.")
+                        for cb in self.callbacks:
+                            await invoke(cb, current_subscribers)
 
-                last_subscribers = current_subscribers
+                    last_subscribers = current_subscribers
+
+                except Exception as e:
+                    # Broad exception to ensure all kind of transient errors
+                    # do not end the loop. Hence, _nothing_ can end the loop
+                    # for good which is fair at the low polling interval.
+                    # Note: there is no explicit "quick retry" for obviously
+                    # transient error assuming that a delay is not critical.
+                    # AsyncIO's CancellationError is still honored because it
+                    # is not an Exception.
+                    self._log.error(
+                        f"Error while polling subscriptions, retrying in {self.polling_interval}s: {e}",
+                        exc_info=e,
+                    )
 
                 try:
                     await asyncio.wait_for(self._stop_event.wait(), timeout=self.polling_interval)
@@ -194,8 +208,6 @@ class SubscriptionListener:
                 except asyncio.TimeoutError:
                     pass  # interval elapsed, poll again
 
-        except Exception as e:
-            self._log.error(f"Uncaught exception during listen: {e}", exc_info=e)
         finally:
             pending = self.get_callbacks()
             if pending:

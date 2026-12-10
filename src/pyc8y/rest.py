@@ -320,7 +320,7 @@ class CumulocityRestClient(object):
                 data=orjson.dumps(json) if json is not None else None,
                 headers=additional_headers,
             ) as r:
-                if logger.isEnabledFor(logging.ERROR):
+                if logger.isEnabledFor(logging.DEBUG):
                     if params:
                         param_tuples = params.items() if isinstance(params, dict) else params
                     logger.debug(

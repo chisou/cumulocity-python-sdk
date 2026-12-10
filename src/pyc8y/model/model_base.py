@@ -959,22 +959,40 @@ def ensure_ids(objects):
 
 
 async def run_batched(things: Sequence[Any], workers: int | None, op: Callable[[Any], Awaitable[Any]]) -> list[Any]:
+    """Apply an async operation to each item.
+
+    With `workers=None` the items are processed sequentially and the first
+    error is raised as-is. Otherwise, a pool of `workers` coroutines
+    processes the items concurrently: each worker picks up the next item as
+    soon as its previous one is done, so a slow item only occupies one slot.
+    All items are attempted; failures are collected and raised as a single
+    `BatchError` (errors and contexts in input order).
+
+    Returns:
+        The operation results, in input order.
+    """
     if workers is None:
         return [await op(thing) for thing in things]
+    if workers < 1:
+        raise ValueError(f"Number of workers must be at least 1, got {workers}.")
 
-    errors: list[BaseException] = []
-    contexts: list[Any] = []
     results: list[Any] = [None] * len(things)
-    for i in range(0, len(things), workers):
-        batch = things[i : i + workers]
-        batch_results = await asyncio.gather(*(op(thing) for thing in batch), return_exceptions=True)
-        for j, r in enumerate(batch_results):
-            if isinstance(r, BaseException):
-                errors.append(r)
-                contexts.append(BatchContext(batch[j]))
-            else:
-                results[i + j] = r
+    failures: list[tuple[int, Exception]] = []
+    # shared by all workers; safe without locking as next() never yields to the event loop
+    indices = iter(range(len(things)))
 
-    if errors:
-        raise BatchError(errors, contexts)
+    async def worker():
+        for i in indices:
+            try:
+                results[i] = await op(things[i])
+            except Exception as e:
+                failures.append((i, e))
+
+    async with asyncio.TaskGroup() as tg:
+        for _ in range(min(workers, len(things))):
+            tg.create_task(worker())
+
+    if failures:
+        failures.sort(key=lambda f: f[0])
+        raise BatchError([e for _, e in failures], [BatchContext(things[i]) for i, _ in failures])
     return results

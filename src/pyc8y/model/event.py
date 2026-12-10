@@ -613,15 +613,15 @@ class Events(CumulocityResource[Event]):
         """
         await self._delete(*events, workers=workers)
 
-    async def apply_to(self, model: dict | Event, *event_ids: str, workers: int | None = None) -> None:
+    async def apply_to(self, model: dict | Event, *events: str | Event, workers: int | None = None) -> None:
         """Apply a model event (or dict) to a set of existing events.
 
         Args:
             model (dict | Event):  Template event or dict with changes to apply
-            *event_ids (str):  Database IDs of events to update
+            *events (str | Event):  Events to update, given as IDs or objects.
             workers (int):  Number of parallel workers
         """
-        await self._apply_to(model, *event_ids, workers=workers)
+        await self._apply_to(model, *events, workers=workers)
 
     async def delete_by(
         self,

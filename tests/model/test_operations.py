@@ -150,3 +150,55 @@ async def test_operation_send_to(operation_json):
     ids = await Operation.from_json(operation_json, c8y=c8y).send_to("1", "2")
 
     assert ids == ["a", "b"]
+
+
+@pytest.mark.parametrize("reason, expected", [
+    ("Bad!", {"status": "FAILED", "failureReason": "Bad!"}),
+    (None, {"status": "FAILED"}),
+])
+async def test_cancel(reason, expected):
+    """Verify that Operations.cancel sets all given operations (IDs or objects) to FAILED."""
+    c8y = MagicMock()
+    c8y.put = AsyncMock(return_value={})
+
+    await Operations(c8y).cancel("1", Operation.from_json({"id": "2"}), reason=reason)
+
+    calls = c8y.put.call_args_list
+    assert [c.args[0] for c in calls] == ["devicecontrol/operations/1", "devicecontrol/operations/2"]
+    assert all(c.kwargs["json"] == expected for c in calls)
+
+
+@pytest.mark.parametrize("reason, expected", [
+    ("Bad!", {"status": "FAILED", "failureReason": "Bad!"}),
+    (None, {"status": "FAILED"}),
+])
+async def test_operation_cancel(operation_json, reason, expected):
+    """Verify that Operation.cancel only sends status/reason and updates the instance."""
+    c8y = MagicMock()
+    c8y.put = AsyncMock(return_value={**operation_json, **expected})
+    op = Operation.from_json(operation_json, c8y=c8y)
+    op.description = "staged, not sent"
+
+    result = await op.cancel(reason)
+
+    assert result is op
+    assert op.status == OperationStatus.FAILED
+    c8y.put.assert_awaited_once()
+    assert c8y.put.call_args.args[0] == f"devicecontrol/operations/{operation_json['id']}"
+    assert c8y.put.call_args.kwargs["json"] == expected
+
+
+async def test_operation_apply_to(operation_json):
+    """Verify that Operation.apply_to sends only the staged changes to the
+    other operation and returns the updated object."""
+    c8y = MagicMock()
+    c8y.put = AsyncMock(return_value={**operation_json, "id": "99", "status": "EXECUTING"})
+    op = Operation.from_json(operation_json, c8y=c8y)
+    op.status = OperationStatus.EXECUTING
+
+    result = await op.apply_to("99")
+
+    assert isinstance(result, Operation)
+    assert result.id == "99"
+    assert c8y.put.call_args.args[0] == "devicecontrol/operations/99"
+    assert c8y.put.call_args.kwargs["json"] == {"status": "EXECUTING"}
