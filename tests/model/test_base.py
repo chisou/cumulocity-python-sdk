@@ -562,6 +562,24 @@ async def test_run_batched_no_blocking():
     assert result == [0, 1, 2, 3]
 
 
+@pytest.mark.parametrize("workers, n", [(1, 5), (3, 10), (10, 3)])
+async def test_run_batched_respects_worker_limit(workers, n):
+    """Verify that at most N operations run at the same time."""
+    running = 0
+    max_running = 0
+
+    async def op(i):
+        nonlocal running, max_running
+        running += 1
+        max_running = max(max_running, running)
+        await asyncio.sleep(0.001)
+        running -= 1
+        return i
+
+    assert await run_batched(list(range(n)), workers, op) == list(range(n))
+    assert max_running == min(workers, n)
+
+
 def test_ensure_ids_mixed_input():
     """Verify that objects and IDs can be mixed."""
     obj = CumulocityObjectWithId.from_json({"id": "2"})
